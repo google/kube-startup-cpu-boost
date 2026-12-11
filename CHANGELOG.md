@@ -1,6 +1,14 @@
 <!-- markdownlint-disable -->
 # Changelog
 
+## [0.21.8](https://github.com/google/kube-startup-cpu-boost/compare/v0.21.7...v0.21.8) (2026-12-11)
+
+
+### Bug Fixes
+
+* **deps:** bump github.com/onsi/ginkgo/v2 ([#228](https://github.com/google/kube-startup-cpu-boost/issues/228)) ([5faa33d](https://github.com/google/kube-startup-cpu-boost/commit/5faa33d47dcfff112e5fec5230c8bf635dd43c9d))
+* **deps:** bump the go-dependencies group across 1 directory with 3 updates ([#225](https://github.com/google/kube-startup-cpu-boost/issues/225)) ([841cc10](https://github.com/google/kube-startup-cpu-boost/commit/841cc10e590f1722a0519d70c8444787d99fbce9))
+
 ## [0.21.7](https://github.com/google/kube-startup-cpu-boost/compare/v0.21.6...v0.21.7) (2026-11-27)
 
 
