@@ -72,8 +72,8 @@ signs:
     artifacts: checksum
     output: true
 release:
-  # GitHub Release asset publishing is handled by OSS Exit Gate in release.yaml.
-  disable: true
+  # If you want to manually examine the release before its live, uncomment this line:
+  # draft: true
   extra_files:
     - glob: ./manifests.yaml
 changelog:

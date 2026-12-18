@@ -13,17 +13,13 @@
 # limitations under the License.
 
 name: release
-
-permissions: {}
-
-concurrency:
-  group: '${{ github.workflow }}-${{ github.ref }}'
-  cancel-in-progress: false
-
 on:
   push:
     branches:
       - main
+
+permissions:
+  contents: read
 
 jobs:
   release-please:
@@ -33,12 +29,11 @@ jobs:
       pull-requests: write
     outputs:
       releases_created: ${{ steps.release-please.outputs.releases_created }}
-      tag_name: ${{ steps.release-please.outputs.tag_name }}
     steps:
       - id: release-please
         uses: google-github-actions/release-please-action@e4dc86ba9405554aeba3c6bb2d169500e7d3b4ee # v4.1.1
         with:
-          token: ${{ secrets.RELEASE_BOT_TOKEN }}
+          token:  ${{ secrets.RELEASE_BOT_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
   goreleaser:
@@ -46,14 +41,12 @@ jobs:
     needs: release-please
     if: needs.release-please.outputs.releases_created == 'true'
     permissions:
-      contents: read
+      contents: write
       packages: write
       id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - name: Unshallow
         run: git fetch --prune --unshallow
       - name: Set up Go
@@ -71,132 +64,16 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Run GoReleaser (build archives, checksums, cosign signatures, manifests, and push GHCR images)
+      - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: '~> v2'
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Prepare OSS Exit Gate staging directory
-        shell: bash
-        env:
-          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
-        run: |
-          set -euo pipefail
-          umask 077
-          if [[ ! "${TAG_NAME}" =~ ^[0-9A-Za-z._-]+$ ]]; then
-            echo "ERROR: invalid release tag format: ${TAG_NAME}" >&2
-            exit 1
-          fi
-          stage_dir="${RUNNER_TEMP}/kube-startup-cpu-boost-stage"
-          rm -rf "${stage_dir}"
-          mkdir -p "${stage_dir}"
-          shopt -s nullglob
-          assets=(
-            dist/*.zip
-            dist/*_SHA256SUMS
-            dist/*_SHA256SUMS.sigstore.json
-            ./manifests.yaml
-          )
-          if [ "${#assets[@]}" -eq 0 ]; then
-            echo "ERROR: no release assets found to stage" >&2
-            ls -la dist/ >&2 || true
-            exit 1
-          fi
-          for asset in "${assets[@]}"; do
-            cp -p "${asset}" "${stage_dir}/"
-          done
-          ls -lh "${stage_dir}"
-      - name: Authenticate to OSS Exit Gate via WIF
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
-        with:
-          workload_identity_provider: projects/305452601764/locations/global/workloadIdentityPools/builders/providers/github
-      - name: Set up gcloud CLI
-        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
-      - name: Stage release assets to Artifact Registry and trigger OSS Exit Gate
-        shell: bash
-        env:
-          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-          AR_PROJECT: oss-exit-gate-prod
-          AR_LOCATION: us
-          AR_REPO: kube-startup-cpu-boost--githubreleases
-          PACKAGE_NAME: kube-startup-cpu-boost
-          MANIFEST_BUCKET: gs://oss-exit-gate-prod-projects-bucket/kube-startup-cpu-boost/githubreleases/manifests
-        run: |
-          set -euo pipefail
-          umask 077
-          stage_dir="${RUNNER_TEMP}/kube-startup-cpu-boost-stage"
-          staging_version="r${RUN_ID}a${RUN_ATTEMPT}"
-          manifest_path="${RUNNER_TEMP}/manifest-${staging_version}.json"
-          trap 'rm -rf "${stage_dir}" "${manifest_path}"' EXIT
-
-          existing_pkg="$(gcloud artifacts packages list \
-            --project="${AR_PROJECT}" \
-            --location="${AR_LOCATION}" \
-            --repository="${AR_REPO}" \
-            --format=json | jq -r --arg pkg "${PACKAGE_NAME}" \
-              '.[] | select(.name == $pkg or (.name | endswith("/packages/" + $pkg)) or (.name | endswith("/packages/" + ($pkg | @uri)))) | .name')"
-
-          if [ -n "${existing_pkg}" ]; then
-            existing_ver="$(gcloud artifacts versions list \
-              --project="${AR_PROJECT}" \
-              --location="${AR_LOCATION}" \
-              --repository="${AR_REPO}" \
-              --package="${PACKAGE_NAME}" \
-              --format=json | jq -r --arg ver "${staging_version}" \
-                '.[] | select(.name == $ver or (.name | endswith("/versions/" + $ver)) or (.name | endswith("/versions/" + ($ver | @uri)))) | .name')"
-            if [ -n "${existing_ver}" ]; then
-              gcloud artifacts versions delete "${staging_version}" \
-                --project="${AR_PROJECT}" \
-                --location="${AR_LOCATION}" \
-                --repository="${AR_REPO}" \
-                --package="${PACKAGE_NAME}" \
-                --quiet
-            fi
-          fi
-
-          gcloud artifacts generic upload \
-            --project="${AR_PROJECT}" \
-            --location="${AR_LOCATION}" \
-            --repository="${AR_REPO}" \
-            --package="${PACKAGE_NAME}" \
-            --version="${staging_version}" \
-            --source-directory="${stage_dir}"
-
-          jq -n \
-            --arg pkg "${PACKAGE_NAME}" \
-            --arg ver "${staging_version}" \
-            --arg tag "${TAG_NAME}" \
-            '{
-              publish_all: false,
-              publishing_groups: [
-                {
-                  packages: [
-                    { name: $pkg, version: $ver }
-                  ]
-                }
-              ],
-              registry_config: {
-                github_releases: {
-                  name: $tag,
-                  tag: $tag,
-                  is_draft: false,
-                  is_prerelease: false,
-                  is_latest: true
-                }
-              }
-            }' > "${manifest_path}"
-
-          gcloud storage cp --if-generation-match=0 \
-            "${manifest_path}" \
-            "${MANIFEST_BUCKET}/manifest-${staging_version}.json"
-          echo "Uploaded OSS Exit Gate release manifest for kube-startup-cpu-boost ${TAG_NAME}."
   chart-releaser:
     runs-on: ubuntu-latest
-    needs: [release-please, goreleaser]
+    needs: goreleaser
     if: needs.release-please.outputs.releases_created == 'true'
     permissions:
       contents: write
