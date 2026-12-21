@@ -1,6 +1,14 @@
 <!-- markdownlint-disable -->
 # Changelog
 
+## [0.21.9](https://github.com/google/kube-startup-cpu-boost/compare/v0.21.8...v0.21.9) (2026-12-21)
+
+
+### Bug Fixes
+
+* **deps:** bump golang from 1.26 to 1.27 ([#232](https://github.com/google/kube-startup-cpu-boost/issues/232)) ([9567ca5](https://github.com/google/kube-startup-cpu-boost/commit/9567ca5ad2c36162e426eed18f661a92146e262c))
+* **deps:** bump the go-dependencies group with 5 updates ([#231](https://github.com/google/kube-startup-cpu-boost/issues/231)) ([8bfa62d](https://github.com/google/kube-startup-cpu-boost/commit/8bfa62d5590d65399f02f4399434131bd39d484c))
+
 ## [0.21.8](https://github.com/google/kube-startup-cpu-boost/compare/v0.21.7...v0.21.8) (2026-12-11)
 
 
